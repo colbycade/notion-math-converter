@@ -1,7 +1,8 @@
 from notion_client import Client, helpers
 
-class NotionAPI:
-    DEFAULT_PAGE_SIZE = 100  # Notion API pagination limit
+class NotionClient:
+    """Wrapper around the Notion API client"""
+    PAGE_SIZE = 100  # Use Notion API pagination size limit
 
     def __init__(self, secret: str):
         self.client = Client(auth=secret)
@@ -47,13 +48,28 @@ class NotionAPI:
             resp = self.client.blocks.children.list(
                 block_id=block_id,
                 start_cursor=start_cursor,
-                page_size=self.DEFAULT_PAGE_SIZE
+                page_size=self.PAGE_SIZE
             )
-            yield from resp.get("results", [])
+            all_children.extend(resp.get("results", []))
             if not resp.get("has_more"):
                 break
             start_cursor = resp.get("next_cursor")
         return all_children
+
+    def create_page(self, parent_id: str, title: str, children: list[dict[str, any]] = None) -> dict[str, any]:
+        """
+        Create a new Notion page under a specified parent.
+        (https://developers.notion.com/reference/post-page)
+        :param parent_id: ID of the parent page.
+        :param title: Title of the new page.
+        :param children: Optional list of block objects to append as content.
+        :return: The created page object.
+        """
+        return self.client.pages.create(
+            parent={"type": "page_id", "page_id": parent_id},
+            properties={"title": [{"type": "text", "text": {"content": title}}]},
+            children=children or []
+        )
 
     def update_block(self, block_id, data):
         """
