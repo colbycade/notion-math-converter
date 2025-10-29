@@ -1,16 +1,10 @@
-import os
 import sys
 import argparse
-from dotenv import load_dotenv
 
-from notion import NotionAPI
+from config import get_notion_client, get_default_parent_id
 from render import PageRenderer
 
-# --- CONFIG ---
-load_dotenv()
-NOTION_INTEGRATION_SECRET = os.getenv("NOTION_INTEGRATION_SECRET")
-COPY_PARENT_PAGE_ID = os.getenv("DEFAULT_PARENT_ID")
-TIME_BETWEEN_REQUESTS = 0.33   # to prevent rate limiting (Notion allows 3 requests per second)
+TIME_BETWEEN_REQUESTS = 0.33  # Notion API rate limit is 3 requests per second
 
 def main():
     # Parse cli arguments
@@ -32,29 +26,29 @@ def main():
     )
     args = parser.parse_args()
 
-    # Initialize Notion API wrapper
-    notion = NotionAPI(NOTION_API_KEY)
+    # Authenticate and initialize Notion API wrapper
+    notion = get_notion_client()
 
     # Extract page ID
-    page_id = NotionAPI.extract_page_id(args.page)
+    page_id = notion.extract_page_id(args.page)
     if not page_id:
         print("Error: Invalid page URL or ID")
         sys.exit(1)
 
     # Initialize page renderer
-    page = PageRenderer(notion, page_id, TIME_BETWEEN_REQUESTS)
+    page_renderer = PageRenderer(notion, page_id, TIME_BETWEEN_REQUESTS)
 
     # Handle copy mode
     if args.copy:
         # Determine which page to create copy under (either passed as argument, set in env var, or default current page)
-        parent_id = args.parent or COPY_PARENT_PAGE_ID or page_id
+        parent_id = args.parent or get_default_parent_id() or page_id
         if not parent_id:
             print("Error: Invalid parent page URL or ID")
             sys.exit(1)
-        page.render_copy(notion, page_id, parent_id)
+        page_renderer.render_copy(parent_id)
     # Handle in-place mode
     else:
-        page.render_inplace(notion, page_id)
+        page_renderer.render_inplace()
 
 
 if __name__ == "__main__":
