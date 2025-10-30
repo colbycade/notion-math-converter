@@ -77,7 +77,10 @@ class PageRenderer:
         block_id = block["id"]
         block_type = block["type"]
 
-        # TODO: Handle table rows
+        # Handle table rows separately (cells aren't child blocks)
+        if block_type == "table_row":
+            self._process_table_row_inplace(block)
+            return
 
         # TODO: Handle subpages
 
@@ -95,7 +98,7 @@ class PageRenderer:
                     return
 
                 # Convert inline equations
-                modified, new_rich_text = convert_inline_latex(rich_text)
+                modified, new_rich_text = convert_inline_equations(rich_text)
                 if modified:
                     try:
                         self.notion.update_block(
@@ -110,7 +113,30 @@ class PageRenderer:
         # Recurse into children
         if block.get("has_children"):
             for child in self.notion.get_children(block_id):
-                self._copy_and_transform_block(child)
+                self._process_block_inplace(child)
+
+    def _process_table_row_inplace(self, block: dict):
+        """
+        Process a table_row block's cells for inline math.
+        Because individual cells aren't child blocks, we update the whole row.
+        :param block: table row block
+        """
+        block_id = block["id"]
+        cells = block["table_row"]["cells"]
+        modified = False
+        new_cells = []
+
+        for cell in cells:
+            # Each cell is a list of rich_text spans
+            cell_modified, new_rich = convert_inline_equations(cell)
+            new_cells.append(new_rich)
+            if cell_modified:
+                modified = True
+
+        if modified:
+            self.notion.update_block(block_id, {"table_row": {"cells": new_cells}})
+            print(f"Updated table row {block_id}")
+            time.sleep(self.time_between_requests)
 
     def _copy_and_transform_block(self, block: dict) -> dict:
         """
@@ -140,14 +166,14 @@ class PageRenderer:
 
             # Convert inline equations
             if rich_text_list:
-                _, new_rich = convert_inline_latex(rich_text_list)
+                _, new_rich = convert_inline_equations(rich_text_list)
                 block[block_type]["rich_text"] = new_rich
 
         # Recurse into children
         if block.get("has_children"):
             children = []
             for child in self.notion.get_children(block["id"]):
-                children.append(self._process_block_copy(child))
+                children.append(self._copy_and_transform_block(child))
             if children:
                 block[block_type]["children"] = children
 
@@ -191,7 +217,7 @@ class PageRenderer:
 
 # --- Utility functions (No API requests) ---
 
-def convert_inline_latex(rich_text_list: list[dict]) -> tuple[bool, list[dict]]:
+def convert_inline_equations(rich_text_list: list[dict]) -> tuple[bool, list[dict]]:
     """
     Converts inline $...$ and $$...$$ in "text" spans to equation objects.
     Passes existing "equation" spans and other non-text types through unmodified.
