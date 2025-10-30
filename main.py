@@ -1,7 +1,7 @@
 import sys
 import argparse
 
-from config import get_notion_client, get_default_parent_id
+from config import get_notion_client, get_default_parent
 from render import PageRenderer
 
 def main():
@@ -14,11 +14,6 @@ def main():
         help="Notion page URL or ID"
     )
     parser.add_argument(
-        "--copy",
-        action="store_true",
-        help="Create a converted copy instead of modifying in-place"
-    )
-    parser.add_argument(
         "--recursive",
         action="store_true",
         help="Recursively render equations in subpages (in-place mode only)"
@@ -27,8 +22,14 @@ def main():
         # and it would be a pain to copy over every created page copy into the originals.
     )
     parser.add_argument(
+        "--copy",
+        action="store_true",
+        help="Create a converted copy instead of modifying in-place"
+    )
+    parser.add_argument(
         "--parent",
-        help="Parent page URL or ID to copy page into (defaults to DEFAULT_PARENT_ID env var if set, else current page)"
+        help="Parent page URL or ID to copy page into "
+             "(defaults to DEFAULT_PARENT_ID env var if set, else current page being rendered)"
     )
     args = parser.parse_args()
 
@@ -46,11 +47,24 @@ def main():
 
     # Handle copy mode
     if args.copy:
-        # Determine which page to create copy under (either passed as argument, set in env var, or default current page)
-        parent_id = args.parent or get_default_parent_id() or page_id
-        if not parent_id:
-            print("Error: Invalid parent page URL or ID")
-            sys.exit(1)
+        # Determine which page to create copy under
+        parent_id = None
+        # If --parent argument passed, attempt to extract ID
+        if args.parent:
+            parent_id = notion.extract_page_id(args.parent)
+            if not parent_id:
+                print("Error: Invalid --parent page URL or ID")
+                sys.exit(1)
+        # Else if DEFAULT_PARENT_ID env var set, verify and use that
+        elif get_default_parent():
+            parent_id = notion.extract_page_id(get_default_parent())
+            if not parent_id:
+                print("Error: Invalid DEFAULT_PARENT_ID env var")
+                sys.exit(1)
+        # Else use current page being rendered
+        else:
+            parent_id = page_id
+
         page_renderer.render_copy(parent_id)
     # Handle in-place mode
     else:
