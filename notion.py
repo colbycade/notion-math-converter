@@ -1,7 +1,7 @@
 from notion_client import Client, helpers
 
 class NotionClient:
-    """Wrapper around the Notion API client"""
+    """Light wrapper around the Notion API client"""
     PAGE_SIZE = 100  # Use Notion API pagination size limit
 
     def __init__(self, secret: str):
@@ -41,20 +41,11 @@ class NotionClient:
         Lazily fetch all children of a page or other block object
         (https://developers.notion.com/reference/block)
         """
-
-        all_children = []
-        start_cursor = None
-        while True:
-            resp = self.client.blocks.children.list(
-                block_id=block_id,
-                start_cursor=start_cursor,
-                page_size=self.PAGE_SIZE
-            )
-            all_children.extend(resp.get("results", []))
-            if not resp.get("has_more"):
-                break
-            start_cursor = resp.get("next_cursor")
-        return all_children
+        return helpers.collect_paginated_api(
+            self.client.blocks.children.list,
+            block_id=block_id,
+            page_size=self.PAGE_SIZE
+        )
 
     def create_page(self, parent_id: str, title: str, children: list[dict[str, any]] = None) -> dict[str, any]:
         """
