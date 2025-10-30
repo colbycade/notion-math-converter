@@ -1,5 +1,23 @@
+import re
+import time
+
 from copy import deepcopy
 from notion import NotionClient
+
+# Block types that contain "rich_text" arrays
+RICH_TEXT_BLOCK_TYPES = {
+    "paragraph", "heading_1", "heading_2", "heading_3",
+    "bulleted_list_item", "numbered_list_item",
+    "to_do", "quote", "callout", "toggle"
+}
+
+# Pattern for inline equations
+# group(1) is for Notion's inline $$...$$
+# group(2) is for standard Markdown's inline $...$
+INLINE_PATTERN = re.compile(r'(?<!\\)\$\$(?=\s*\S)(.*?)\$\$|(?<!\\)\$(?=\s*\S)(.*?)\$')
+
+# Pattern for block equations $$...$$ on their own line
+BLOCK_PATTERN = re.compile(r'^\$\$(.+?)\$\$$', re.DOTALL)
 
 class PageRenderer:
     """Performs KaTeX rendering on a Notion page either in-place or in a copy."""
@@ -17,7 +35,7 @@ class PageRenderer:
         - Only updates blocks that contain unrendered KaTeX.
         - Requires separate API call for each block, so speed is limited by Notion's rate limit of ~3 requests per second.
         """
-        print(f"Processing page in-place: {page_id}")
+        print(f"Processing page in-place: {self.page_id}")
 
         # Process each top-level block in the page
         for block in self.notion.get_children(self.page_id):
@@ -41,8 +59,7 @@ class PageRenderer:
         original_blocks = self.notion.get_children(self.page_id)
         transformed_blocks = []
         for block in original_blocks:
-            block_copy = deepcopy(block)  # deep copy to copy all nested block objects
-            transformed_block = _proccess_block_copy(block_copy)
+            transformed_block = self._copy_and_transform_block(block)
             transformed_blocks.append(transformed_block)
         print(f"Transformed {len(transformed_blocks)} top-level blocks")
 
@@ -50,14 +67,196 @@ class PageRenderer:
         new_page = self.notion.create_page(parent_id, copy_title, transformed_blocks)
         print(f"Created new page: https://notion.so/{new_page['id'].replace('-', '')}")
 
-    def _process_block_inplace(self, block) -> None:
+    def _process_block_inplace(self, block: list[dict]) -> None:
         """
-        Recursively convert raw KaTeX into Notion equations in place in the given block.
+        Replace any raw KaTeX within the given block with Notion equations.
+        Recursively processes any nested blocks.
+        :param block: The block to process
         """
-        pass
 
-    def _process_block_copy(self, block):
+        block_id = block["id"]
+        block_type = block["type"]
+
+        # TODO: Handle table rows
+
+        # TODO: Handle subpages
+
+        # Handle blocks with rich text
+        if block_type in RICH_TEXT_BLOCK_TYPES:
+            rich_text = block[block_type].get("rich_text", [])
+
+            if rich_text:
+                # Check if it's a block equation
+                expression = is_block_equation(rich_text)
+                if expression:
+                    # TODO: can't change block type...so delete and replace entire block?
+                    return
+
+                # Convert inline equations
+                modified, new_rich_text = convert_inline_latex(rich_text)
+                if modified:
+                    try:
+                        self.notion.update_block(
+                            block_id,
+                            {block_type: {"rich_text": new_rich_text}}
+                        )
+                        print(f"Updated inline equations in {block_id}")
+                        time.sleep(self.time_between_requests)
+                    except Exception as e:
+                        print(f"Failed updating {block_id}: {e}")
+
+        # Recurse into children
+        if block.get("has_children"):
+            for child in self.notion.get_children(block_id):
+                self._copy_and_transform_block(child)
+
+    def _copy_and_transform_block(self, block: list[dict]) -> dict:
         """
-        Recursively convert raw KaTeX into Notion equations in the given block.
+        Create a copy of the given block with raw KaTeX replaced with Notion equations.
+        :param block: The block to transform
+        :return: The transformed block
         """
-        pass
+        block = deepcopy(block)  # deep copy to copy all nested block objects
+        block_type = block["type"]
+
+        # TODO: Handle table rows
+
+        # TODO: Handle subpages
+
+        # Handle blocks with rich text
+        if block_type in RICH_TEXT_BLOCK_TYPES:
+            rich_text_list = block[block_type].get("rich_text", [])
+
+            # Check for block equation
+            expression = is_block_equation(rich_text_list)
+            if expression:
+                print(f"Creating block equation: {expression[:50]}...")
+                return {
+                    "type": "equation",
+                    "equation": {"expression": expression}
+                }
+
+            # Convert inline equations
+            if rich_text_list:
+                _, new_rich = convert_inline_latex(rich_text_list)
+                block[block_type]["rich_text"] = new_rich
+
+        # Recurse into children
+        if block.get("has_children"):
+            children = []
+            for child in self.notion.get_children(block["id"]):
+                children.append(self._process_block_copy(child))
+            if children:
+                block[block_type]["children"] = children
+
+        # Remove old metadata not needed for creation
+        for key in ["object", "id", "created_time", "last_edited_time",
+                    "created_by", "last_edited_by", "archived", "in_trash",
+                    "parent", "has_children"]:
+            block.pop(key, None)
+
+        return block
+
+# --- Utility functions ---
+
+def convert_inline_latex(rich_text_list: list[dict]) -> tuple[bool, list[dict]]:
+    """
+    Converts inline $...$ and $$...$$ in "text" spans to equation objects.
+    Passes existing "equation" spans and other non-text types through unmodified.
+
+    :param rich_text_list: List of rich text objects from a Notion block
+    :return: Tuple of
+        - modified: if any equations were converted
+        - new_rich_text: the updated list of rich text objects
+    """
+    new_rich_text = []
+    modified = False
+
+    for span in rich_text_list:
+        # If not a text span (e.g., an existing equation), leave as is
+        if span["type"] != "text":
+            new_rich_text.append(span)
+            continue
+
+        content = span["text"]["content"]
+        ann = span.get("annotations", {})
+        pos = 0
+
+        # Find all raw KaTeX matches within this single text span
+        for match in INLINE_PATTERN.finditer(content):
+            start, end = match.span()
+
+            # 1. Add any text before the match without modification
+            if start > pos:
+                new_span = {
+                    "type": "text",
+                    "text": {"content": content[pos:start]}
+                }
+                if ann:
+                    new_span["annotations"] = ann
+                new_rich_text.append(new_span)
+
+            # 2. Convert the match into an equation object
+            expression_raw = match.group(1) if match.group(1) is not None else match.group(2)
+            expression = expression_raw.strip()
+
+            if not expression:
+                # Empty match (e.g., "$ $"), add it back as text
+                new_span = {
+                    "type": "text",
+                    "text": {"content": content[start:end]}
+                }
+                if ann:
+                    new_span["annotations"] = ann
+                new_rich_text.append(new_span)
+            else:
+                # Valid equation, create an equation object
+                new_equation = {
+                    "type": "equation",
+                    "equation": {"expression": expression}
+                }
+
+                # Only code, color, and background color affect the appearance of equations, but might as well copy all
+                if ann:
+                    new_equation["annotations"] = ann
+
+                new_rich_text.append(new_equation)
+                modified = True
+
+            pos = end
+
+        # 3. Add any remaining text after the last match
+        if pos < len(content):
+            new_span = {
+                "type": "text",
+                "text": {"content": content[pos:]}
+            }
+            if ann:
+                new_span["annotations"] = ann
+            new_rich_text.append(new_span)
+
+    return modified, new_rich_text
+
+
+def is_block_equation(rich_text_list: list[dict]) -> tuple[bool, list[dict]] | None:
+    """
+    Check if the rich text represents a block equation ($$...$$ on its own line).
+
+    :param rich_text_list: List of rich text objects
+    :return: The expression string if it's a block equation, None otherwise
+    """
+    if not rich_text_list:
+        return None
+
+    full_text = "".join(
+        span.get("text", {}).get("content", "") if span["type"] == "text"
+        else span.get("plain_text", "")
+        for span in rich_text_list
+    ).strip()
+
+    block_match = BLOCK_PATTERN.match(full_text)
+    if block_match:
+        expression = block_match.group(1).strip()
+        return expression if expression else None  # might be empty/all whitespace
+
+    return None
