@@ -147,7 +147,14 @@ class PageRenderer:
         block = deepcopy(block)  # deep copy to copy all nested block objects
         block_type = block["type"]
 
-        # TODO: Handle table rows
+        # Handle table rows
+        if block_type == "table_row":
+            cells = block["table_row"]["cells"]
+            new_cells = []
+            for cell in cells:
+                _, new_rich = convert_inline_equations(cell)
+                new_cells.append(new_rich)
+            block["table_row"]["cells"] = new_cells
 
         # TODO: Handle subpages
 
