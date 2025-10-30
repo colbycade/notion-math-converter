@@ -22,10 +22,11 @@ BLOCK_PATTERN = re.compile(r'^\$\$(.+?)\$\$$', re.DOTALL)
 class PageRenderer:
     """Performs KaTeX rendering on a Notion page either in-place or in a copy."""
 
-    def __init__(self, notion: NotionClient, page_id: str, time_between_requests: float = 0.33):
+    def __init__(self, notion: NotionClient, page_id: str, recursive: bool = False):
         self.notion = notion
         self.page_id = page_id
-        self.time_between_requests = time_between_requests
+        self.recursive = recursive
+        self.time_between_requests = NotionClient.TIME_BETWEEN_REQUESTS
         self.page_object = self.notion.get_page(page_id)
         self.page_title = self.notion.get_page_title(page_id)
 
@@ -77,13 +78,6 @@ class PageRenderer:
         block_id = block["id"]
         block_type = block["type"]
 
-        # Handle table rows separately (cells aren't child blocks)
-        if block_type == "table_row":
-            self._process_table_row_inplace(block)
-            return
-
-        # TODO: Handle subpages
-
         # Handle blocks with rich text
         if block_type in RICH_TEXT_BLOCK_TYPES:
             rich_text = block[block_type].get("rich_text", [])
@@ -109,6 +103,19 @@ class PageRenderer:
                         time.sleep(self.time_between_requests)
                     except Exception as e:
                         print(f"Failed updating {block_id}: {e}")
+
+        # Handle table rows (cells aren't child blocks)
+        if block_type == "table_row":
+            self._process_table_row_inplace(block)
+            return
+
+        # Handle subpages
+        if block_type == "child_page":
+            child_page_title = self.notion.get_page_title(block_id)  # page id = block id
+            if not self.recursive:
+                print(f"Skipping subpage '{child_page_title}'")
+                return
+            print(f"Processing subpage '{child_page_title}' in-place...")
 
         # Recurse into children
         if block.get("has_children"):

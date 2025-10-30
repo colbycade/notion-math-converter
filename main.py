@@ -4,12 +4,10 @@ import argparse
 from config import get_notion_client, get_default_parent_id
 from render import PageRenderer
 
-TIME_BETWEEN_REQUESTS = 0.33  # Notion API rate limit is 3 requests per second
-
 def main():
     # Parse cli arguments
     parser = argparse.ArgumentParser(
-        description="Convert LaTeX notation ($...$, $$...$$) to Notion equations"
+        description="Convert text in KaTeX notation ($...$, $$...$$) to Notion equations"
     )
     parser.add_argument(
         "page",
@@ -21,8 +19,13 @@ def main():
         help="Create a converted copy instead of modifying in-place"
     )
     parser.add_argument(
+        "--recursive",
+        action="store_true",
+        help="Recursively render equations in subpages (in-place mode only)"
+    )
+    parser.add_argument(
         "--parent",
-        help="Parent page URL or ID for copy (defaults to DEFAULT_PARENT_ID env var if set, else current page)"
+        help="Parent page URL or ID to copy page into (defaults to DEFAULT_PARENT_ID env var if set, else current page)"
     )
     args = parser.parse_args()
 
@@ -36,7 +39,7 @@ def main():
         sys.exit(1)
 
     # Initialize page renderer
-    page_renderer = PageRenderer(notion, page_id, TIME_BETWEEN_REQUESTS)
+    page_renderer = PageRenderer(notion, page_id, args.recursive)
 
     # Handle copy mode
     if args.copy:
