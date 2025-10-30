@@ -45,8 +45,15 @@ class PageRenderer:
         original_blocks = self.notion.get_children(self.page_id)
         transformed_blocks = []
         for block in original_blocks:
+            # Skip subpages
+            if block["type"] == "child_page":
+                continue
             transformed_block = self._copy_and_transform_block(block)
             transformed_blocks.append(transformed_block)
+
+        if len(transformed_blocks) == 0:
+            print("No top-level blocks to transform, exiting without creating copy.")
+            return
         print(f"Transformed {len(transformed_blocks)} top-level blocks")
 
         # Create a new page with the transformed blocks as its content
@@ -139,17 +146,6 @@ class PageRenderer:
         block = deepcopy(block)  # deep copy to copy all nested block objects
         block_type = block["type"]
 
-        # Handle table rows
-        if block_type == "table_row":
-            cells = block["table_row"]["cells"]
-            new_cells = []
-            for cell in cells:
-                _, new_rich = convert_inline_equations(cell)
-                new_cells.append(new_rich)
-            block["table_row"]["cells"] = new_cells
-
-        # TODO: Handle subpages
-
         # Handle blocks with rich text
         if block_type in RICH_TEXT_BLOCK_TYPES:
             rich_text_list = block[block_type].get("rich_text", [])
@@ -167,6 +163,15 @@ class PageRenderer:
             if rich_text_list:
                 _, new_rich = convert_inline_equations(rich_text_list)
                 block[block_type]["rich_text"] = new_rich
+
+        # Handle table rows
+        if block_type == "table_row":
+            cells = block["table_row"]["cells"]
+            new_cells = []
+            for cell in cells:
+                _, new_rich = convert_inline_equations(cell)
+                new_cells.append(new_rich)
+            block["table_row"]["cells"] = new_cells
 
         # Recurse into children
         if block.get("has_children"):

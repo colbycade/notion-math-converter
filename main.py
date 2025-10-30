@@ -22,6 +22,9 @@ def main():
         "--recursive",
         action="store_true",
         help="Recursively render equations in subpages (in-place mode only)"
+        # Creating copies of subpages would be much more complicated and doesn't really make sense to do in most cases.
+        # The copy option exists primarily as an alternative to the rate limits of in-place modification,
+        # and it would be a pain to copy over every created page copy into the originals.
     )
     parser.add_argument(
         "--parent",
