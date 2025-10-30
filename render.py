@@ -41,7 +41,7 @@ class PageRenderer:
         for block in self.notion.get_children(self.page_id):
             self._process_block_inplace(block)
 
-    def render_copy(self, parent_id, copy_title=None):
+    def render_copy(self, parent_id: str, copy_title: str = None):
         """
         Create a copy of the page with rendered KaTeX.
         - Requires only one API call to create the final page.
@@ -88,8 +88,10 @@ class PageRenderer:
             if rich_text:
                 # Check if it's a block equation
                 expression = is_block_equation(rich_text)
-                if expression:
-                    # TODO: can't change block type...so delete and replace entire block?
+                if expression is not None:
+                    # Leave empty/whitespace-only equations as text (I think this makes the most sense)
+                    if expression:
+                        self._replace_with_block_equation(block, expression)
                     return
 
                 # Convert inline equations
@@ -110,7 +112,7 @@ class PageRenderer:
             for child in self.notion.get_children(block_id):
                 self._copy_and_transform_block(child)
 
-    def _copy_and_transform_block(self, block: list[dict]) -> dict:
+    def _copy_and_transform_block(self, block: dict) -> dict:
         """
         Create a copy of the given block with raw KaTeX replaced with Notion equations.
         :param block: The block to transform
@@ -157,7 +159,37 @@ class PageRenderer:
 
         return block
 
-# --- Utility functions ---
+    def _replace_with_block_equation(self, block: dict, expression: str):
+        """
+        Replace a paragraph block with a block equation.
+        Notion API doesn't allow chnaging block types, so we have to delete and replace.
+
+        :param block: Paragraph block to replace
+        :param expression: The KaTeX expression without delimiters
+        """
+        block_id = block["id"]
+        parent = block["parent"]
+        parent_id = parent.get("page_id") or parent.get("block_id")  # could be page or block
+
+        if not parent_id:
+            print(f"Warning: Could not find parent for {block_id}")
+            return
+
+        # Create new equation block after the old one
+        self.notion.append_block(
+            parent_id,
+            data={"type": "equation", "equation": {"expression": expression}},
+            after=block_id
+        )
+        time.sleep(self.time_between_requests)
+
+        # Delete the old block
+        self.notion.delete_block(block_id)
+        print(f"Created block equation: {expression[:50]}...")
+        time.sleep(self.time_between_requests)
+
+
+# --- Utility functions (No API requests) ---
 
 def convert_inline_latex(rich_text_list: list[dict]) -> tuple[bool, list[dict]]:
     """
@@ -238,7 +270,7 @@ def convert_inline_latex(rich_text_list: list[dict]) -> tuple[bool, list[dict]]:
     return modified, new_rich_text
 
 
-def is_block_equation(rich_text_list: list[dict]) -> tuple[bool, list[dict]] | None:
+def is_block_equation(rich_text_list: list[dict]) -> str | None:
     """
     Check if the rich text represents a block equation ($$...$$ on its own line).
 
