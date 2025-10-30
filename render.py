@@ -4,21 +4,6 @@ import time
 from copy import deepcopy
 from notion import NotionClient
 
-# Block types that contain "rich_text" arrays
-RICH_TEXT_BLOCK_TYPES = {
-    "paragraph", "heading_1", "heading_2", "heading_3",
-    "bulleted_list_item", "numbered_list_item",
-    "to_do", "quote", "callout", "toggle"
-}
-
-# Pattern for inline equations
-# group(1) is for Notion's inline $$...$$
-# group(2) is for standard Markdown's inline $...$
-INLINE_PATTERN = re.compile(r'(?<!\\)\$\$(?=\s*\S)(.*?)\$\$|(?<!\\)\$(?=\s*\S)(.*?)\$')
-
-# Pattern for block equations $$...$$ on their own line
-BLOCK_PATTERN = re.compile(r'^\$\$(.+?)\$\$$', re.DOTALL)
-
 class PageRenderer:
     """Performs KaTeX rendering on a Notion page either in-place or in a copy."""
 
@@ -229,7 +214,22 @@ class PageRenderer:
         time.sleep(self.time_between_requests)
 
 
-# --- Utility functions (No API requests) ---
+# --- Utility (No API requests) ---
+
+# Block types that contain "rich_text" arrays
+RICH_TEXT_BLOCK_TYPES = {
+    "paragraph", "heading_1", "heading_2", "heading_3",
+    "bulleted_list_item", "numbered_list_item",
+    "to_do", "quote", "callout", "toggle"
+}
+
+# Pattern for inline equations
+# group(1) is for Notion's inline $$...$$
+# group(2) is for standard Markdown's inline $...$
+INLINE_PATTERN = re.compile(r'(?<!\\)\$\$(?=\s*\S)(.*?)\$\$|(?<!\\)\$(?=\s*\S)(.*?)\$')
+
+# Pattern for block equations $$...$$ on their own line
+BLOCK_PATTERN = re.compile(r'^\$\$(.+?)\$\$$', re.DOTALL)
 
 def convert_inline_equations(rich_text_list: list[dict]) -> tuple[bool, list[dict]]:
     """

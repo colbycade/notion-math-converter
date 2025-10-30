@@ -3,6 +3,7 @@ from notion_client import Client, helpers
 class NotionClient:
     """Light wrapper around the Notion API client"""
     PAGE_SIZE = 100  # Use Notion API pagination size limit
+    TIME_BETWEEN_REQUESTS = 0.33  # Notion API rate limit is 3 requests per second
 
     def __init__(self, secret: str):
         self.client = Client(auth=secret)
